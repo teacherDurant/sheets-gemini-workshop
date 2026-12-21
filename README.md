@@ -1,8 +1,8 @@
 # 雲端成績簿｜自動公式版
 
-[開啟 Google 建檔工具](https://script.google.com/a/macros/laps.tyc.edu.tw/s/AKfycbx7oQurcqN_Zg0tbUfKOJsj7oCeeof9a9tBCYyZm--EyhqWuiCl1ZnaUf5bcLYaEb_NzQ/exec) · [空白母版](https://docs.google.com/spreadsheets/d/1u65tYdLvaZhRHbIu0bw6uFfoWdGOIwXVVo8mfnVkakk/edit?usp=drivesdk)
+[開啟 Google 建檔工具](https://script.google.com/macros/s/AKfycbx7oQurcqN_Zg0tbUfKOJsj7oCeeof9a9tBCYyZm--EyhqWuiCl1ZnaUf5bcLYaEb_NzQ/exec) · [空白母版](https://docs.google.com/spreadsheets/d/1u65tYdLvaZhRHbIu0bw6uFfoWdGOIwXVVo8mfnVkakk/edit?usp=drivesdk)
 
-目前為部署者本人測試版。請先確認帳號，再審查授權。網站使用當前使用者的權限，在其雲端硬碟建立檔案。網頁、選單及伺服器程式整合在 Code.gs，index.html 是前往正式建檔工具的入口。
+網站已開放所有已登入 Google 帳戶的使用者，仍受各帳號的管理政策與授權限制。請先確認帳號，再審查授權。網站使用當前使用者的權限，在其雲端硬碟建立檔案。網頁、選單及伺服器程式整合在 Code.gs，index.html 是前往正式建檔工具的入口。
 
 ## 從建檔到登分
 
@@ -22,7 +22,7 @@
 
 只彙整本工具建立及登記的來源，不掃描全雲端。請勿自行刪改座號、識別註記、類別標題與檔案連結，移動資料時整個資料夾一起移。不要將主檔或評量檔分享給無關人員。Gemini 使用虛構資料練習，請勿貼入學生個資。
 
-開放給其他老師前，需將空白母版設為參訓帳號可檢視、可複製，並在管理部署中開放相應的校內存取範圍。維持以存取者身分執行。先用另一個教師帳號驗證建檔歸屬。此部署的空白母版 ID 在 Code.gs 的 TEMPLATE。若另行部署，請替換為新的空白綁定試算表 ID，並更新入口網址。
+網站以存取者身分執行。請只分享空白母版，勿在母版填入任何資料。先用另一個教師帳號驗證建檔歸屬。此部署的空白母版 ID 在 Code.gs 的 TEMPLATE。若另行部署，請替換為新的空白綁定試算表 ID，並更新入口網址。
 
 
 ## 跨科總表
@@ -44,3 +44,4 @@
 第三分頁可選擇年段、篇幅、評語重點，輸入不含個資的具體觀察和下一步練習。複製提示詞後由老師自行貼到 Gemini，核對事實再使用。名單不會自動送往 Gemini。
 
 龍安國小｜製作：黃詠澂
+
