@@ -1,7 +1,8 @@
 const SS=SpreadsheetApp, P=PropertiesService, summary='學期總表', config='配分設定';
-function doGet(){return HtmlService.createHtmlOutputFromFile('Index').setTitle('雲端成績簿｜教師實作課')}
-function setup_(){const b=SS.getActive();if(b.getSheets().length!==1||b.getSheets()[0].getLastRow())throw Error('請使用全新的空白試算表');P.getScriptProperties().setProperty('template',b.getId())}
-function clean_(v){v=String(v||'').trim();if(!v||v.length>60||/^[=+@-]|[\[\]*?:\/\\\n\r]/.test(v))throw Error('請使用簡短文字，避免特殊符號或空白名稱');return v}
+const TEMPLATE='1u65tYdLvaZhRHbIu0bw6uFfoWdGOIwXVVo8mfnVkakk';
+function doGet(){return HtmlService.createHtmlOutput(PAGE).setTitle('雲端成績簿').addMetaTag('viewport','width=device-width, initial-scale=1')}
+function wizard(){SS.getUi().showModalDialog(HtmlService.createHtmlOutput(PAGE).setWidth(990).setHeight(680),'建立成績表')}
+function clean_(v){v=String(v||'').trim();if(!v||v.includes('｜')||v.length>60||/^[=+@-]|[\[\]*?:\/\\\n\r]/.test(v))throw Error('請使用簡短文字，避免特殊符號或空白名稱');return v}
 function weights_(rows){
  const w=new Map();
  for(const [k,v] of rows){let key=clean_(k);if(w.has(key)||!(+v>0&&+v<=100))throw Error('類別不能重複，配分須大於零');w.set(key,+v)}
@@ -11,17 +12,32 @@ function style_(s,n){s.setFrozenRows(2);s.setFrozenColumns(2);s.getRange(1,1,2,n
 function createBook(x){
  let title=clean_(x.title), w=weights_(x.rows), count=Number(x.count);
  if(!Number.isInteger(count)||count<1||count>80||w.size>10||!['欄位','分頁','檔案'].includes(x.mode))throw Error('請檢查設定');
- let template=DriveApp.getFileById(P.getScriptProperties().getProperty('template'));
+ let template=DriveApp.getFileById(TEMPLATE);
  let folder=DriveApp.createFolder(title), book=SS.openById(template.makeCopy('00 '+title,folder).getId());
  let main=book.getSheets()[0].setName(summary), cfg=book.insertSheet(config);
  let id=Utilities.getUuid();
- cfg.getRange(1,1,2,4).setValues([['評量類別','配分 %','預設新增方式','資料夾 ID'],['下方可修改','合計 100',x.mode,folder.getId()]]);
+ cfg.getRange(1,1,2,4).setValues([['評量類別','配分 %','預設新增方式','資料夾 ID'],['下方可修改','合計 100','欄位',folder.getId()]]);
  cfg.getRange('E1:F2').setValues([['成績簿識別碼','人數'],[id,count]]);
  cfg.getRange(3,1,w.size,2).setValues([...w]);style_(cfg,6);
  let roster=Array.from({length:count},(_,i)=>[i+1,'']);
  main.getRange(3,1,count,2).setValues(roster);main.getRange(3,2,count).setBackground('#fff1c6');
- for(const k of w.keys())source_(book.insertSheet((book.getSheets().length-1)+' '+k),k,id,roster,'第 1 次');
- SS.flush();sync_(book);book.setActiveSheet(main);SS.flush();return book.getUrl()
+ let links=[['開啟學期總表',book.getUrl()],['查看資料夾',folder.getUrl()]];
+ if(x.mode==='欄位'){
+ let s=book.insertSheet('登分頁');source_(s,'共同登分',id,roster,'第一筆');s.getRange('A2').setNote('combined');
+ let c=3;for(let k of w.keys())column_(s,c++,count,k+'｜第 1 次')
+ }else for(let k of w.keys()){
+ if(x.mode==='分頁')source_(book.insertSheet((book.getSheets().length-1)+' '+k),k,id,roster,'第 1 次');
+ else {let f=file_(book,folder.getId(),k,id,roster,'第 1 次');links.push([k,f.getUrl()])}
+ }
+ cfg.getRange('C2').setDataValidation(SS.newDataValidation().requireValueInList(['欄位','分頁','檔案'],true).setAllowInvalid(false).build());
+ SS.flush();sync_(book);book.setActiveSheet(main);SS.flush();return links
+}
+function file_(b,folder,k,id,r,label){
+ let f=SS.create('評量 '+k+' '+label);DriveApp.getFileById(f.getId()).moveTo(DriveApp.getFolderById(folder));
+ source_(f.getSheets()[0],k,id,r,label);
+ let t=b.getSheetByName('評量檔案')||b.insertSheet('評量檔案');
+ if(!t.getLastRow()) {t.appendRow(['類別','評量','開啟檔案']);t.setColumnWidth(3,420);t.setFrozenRows(1)}
+ t.appendRow([k,label,f.getUrl()]);return f
 }
 function column_(s,c,n,label){
  if(c>s.getMaxColumns())s.insertColumnAfter(c-1);
@@ -32,7 +48,7 @@ function source_(s,k,id,r,label){
  s.getRange('A1:B2').setValues([['座號',k],['下方填分數 →','右側填滿分 →']]);s.getRange('A1').setNote(id);s.getRange('B1').setNote(Utilities.getUuid());
  s.getRange(3,1,r.length,2).setValues(r);style_(s,3);column_(s,3,r.length,label)
 }
-function onOpen(){SS.getUi().createMenu('成績管理').addItem('新增一次評量','addGrade').addItem('更新總表與姓名','refresh').addItem('每小時自動更新','enableSync').addItem('停止自動更新','disableSync').addToUi()}
+function onOpen(){if(!SS.getActive().getSheetByName(config)){SS.getUi().createMenu('成績管理').addItem('建立我的成績表','wizard').addToUi();return }SS.getUi().createMenu('成績管理').addItem('新增一次評量','addGrade').addItem('更新總表與姓名','refresh').addItem('每小時自動更新','enableSync').addItem('停止自動更新','disableSync').addToUi()}
 function settings_(b){
  let s=b.getSheetByName(config),[,,mode,folder,id,n]=s.getRange('A2:F2').getValues()[0];
  let w=weights_(s.getRange(3,1,s.getLastRow()-2,2).getValues()),r=b.getSheetByName(summary).getRange(3,1,n,2).getValues();
@@ -41,15 +57,26 @@ function settings_(b){
 }
 function addGrade(){
  let b=SS.getActive(),u=SS.getUi(),s=b.getActiveSheet(),{mode,folder,id,n,w,r}=settings_(b);
- let k=s.getRange('B1').getValue();if(!w.has(k)||s.getRange('A1').getNote()!==id)return u.alert('請先點選要新增的評量分頁，例如「1 小考」。');
- let q=u.prompt('新增「'+k+'」','輸入評量名稱，例如「第三課」。預設新增'+mode+'，可在配分設定 C2 修改。',u.ButtonSet.OK_CANCEL);
+ let k=s.getRange('B1').getValue(),combined=s.getRange('A2').getNote()==='combined';
+ if(combined||s.getRange('A1').getNote()!==id){
+ let choose=u.prompt('選擇評量類別',[...w.keys()].map((v,i)=>(i+1)+' '+v).join('　')+'。請輸入編號',u.ButtonSet.OK_CANCEL);
+ if(choose.getSelectedButton()!==u.Button.OK)return;
+ k=[...w.keys()][Number(choose.getResponseText())-1]
+ }
+ if(!w.has(k))return u.alert('沒有此類別');
+ let q=u.prompt('新增「'+k+'」','請輸入評量名稱。新增方式為「'+mode+'」，可到配分設定 C2 修改。',u.ButtonSet.OK_CANCEL);
  if(q.getSelectedButton()!==u.Button.OK)return;
  let label=clean_(q.getResponseText());
- if(mode==='欄位'){let c=s.getLastColumn()+1;column_(s,c,n,label);s.getRange(3,c).activate()}
- else if(mode==='分頁'){let tab=b.insertSheet(k.slice(0,30)+' '+label);source_(tab,k,id,r,label);b.setActiveSheet(tab)}
- else if(mode==='檔案'){let f=SS.create(k+' '+label);DriveApp.getFileById(f.getId()).moveTo(DriveApp.getFolderById(folder));source_(f.getSheets()[0],k,id,r,label);u.showModalDialog(HtmlService.createHtmlOutput('<a target="_blank" href="'+f.getUrl()+'">開啟新評量檔案 ↗</a>'),'已建立評量')}
+ if(mode==='欄位'){
+ let t=combined?s:b.getSheets().find(t=>t.getRange('A1').getNote()===id&&(t.getRange('B1').getValue()===k||t.getRange('A2').getNote()==='combined'));
+ if(!t){let list=b.getSheetByName('評量檔案').getDataRange().getValues().find(row=>row[0]===k&&String(row[2]).startsWith('https:'));if(!list)throw Error('找不到評量檔案');t=SS.openByUrl(list[2]).getSheets()[0];if(t.getRange('A1').getNote()!==id||t.getRange('B1').getValue()!==k)throw Error('評量檔案不符')}
+ let c=t.getLastColumn()+1;column_(t,c,n,(t.getRange('A2').getNote()==='combined'?k+'｜':'')+label);
+ if(t.getParent().getId()===b.getId()){b.setActiveSheet(t);t.getRange(3,c).activate()}else open_(t.getParent())
+ }else if(mode==='分頁'){let tab=b.insertSheet(k.slice(0,30)+' '+label);source_(tab,k,id,r,label);b.setActiveSheet(tab)}
+ else if(mode==='檔案')open_(file_(b,folder,k,id,r,label))
  else throw Error('C2 請填欄位、分頁或檔案')
 }
+function open_(f){SS.getUi().showModalDialog(HtmlService.createHtmlOutput('<a target="_blank" href="'+f.getUrl()+'">開啟評量檔案 ↗</a>'),'已新增評量')}
 function collect_(data,w,acc,n){
  let k=data[0][1];if(!w.has(k)||data.length!==n+2)throw Error('類別或名單不符');
  let seen=new Set();
@@ -68,17 +95,23 @@ function results_(acc,w){return acc.map(m=>{
  return [...values,values.includes('')?'未齊':total]
 })}
 function sync_(b){
- let lock=LockService.getScriptLock();lock.waitLock(15000);
+ let lock=LockService.getUserLock();lock.waitLock(15000);
  try{
  let {folder,id,n,w,r}=settings_(b),acc=r.map(()=>new Map([...w.keys()].map(k=>[k,[]]))),num=0;
  let seenTabs=new Set();function read(f){for(let s of f.getSheets()){
  if(s.getRange('A1').getNote()!==id)continue;
  let key=s.getRange('B1').getNote();if(!key||seenTabs.has(key))throw Error('發現重複或缺少識別碼的評量：'+s.getName()+'。請使用成績管理選單新增。');seenTabs.add(key);let data=s.getDataRange().getValues();
- try{collect_(data,w,acc,n)}catch(e){throw Error(f.getName()+'／'+s.getName()+'：'+e.message)}
- if(f.getId()===b.getId())s.getRange(3,2,n).setValues(data.slice(2).map(row=>[r[row[0]-1][1]]));num++
+ try{if(s.getRange('A2').getNote()==='combined'){
+ for(let j=2;j<data[0].length;j++){let part=data.map(row=>[row[0],row[1],row[j]]);part[0][1]=String(part[0][2]).split('｜')[0];collect_(part,w,acc,n)}
+ }else collect_(data,w,acc,n)}catch(e){throw Error(f.getName()+'／'+s.getName()+'：'+e.message)}
+ let names=data.slice(2).map(row=>[r[row[0]-1][1]]);if(names.some((v,i)=>v[0]!==data[i+2][1]))s.getRange(3,2,n).setValues(names);num++
  }}
- read(b);let files=DriveApp.getFolderById(folder).getFilesByType(MimeType.GOOGLE_SHEETS);
- while(files.hasNext()){let f=files.next();if(f.getId()!==b.getId()&&!f.getName().startsWith('00 ')){let other=SS.openById(f.getId());if(!other.getSheetByName(config))read(other)}}
+ read(b);let index=b.getSheetByName('評量檔案');
+ if(index)for(let row of index.getDataRange().getValues().slice(1)){
+ let other=SS.openByUrl(row[2]);let p=DriveApp.getFileById(other.getId()).getParents();
+ if(!p.hasNext()||p.next().getId()!==folder||other.getSheetByName(config))throw Error('請確認評量檔案仍在原資料夾');
+ let before=num;read(other);if(num===before)throw Error('評量檔案無法辨識')
+ }
  let t=b.getSheetByName(summary),c=w.size+3;
  t.getRange(1,1,2,c).setValues([['座號','姓名',...w.keys(),'加權成績'],['更新 '+Utilities.formatDate(new Date(),'Asia/Taipei','MM/dd HH:mm'),'在下方填寫',...[...w.values()].map(v=>v+'%'),'暫計']]);style_(t,c);
  t.getRange(3,3,n,c-2).setValues(results_(acc,w)).setNumberFormat('0.00');
@@ -90,3 +123,5 @@ function disableSync(){ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunc
 function enableSync(){let b=SS.getActive();sync_(b);disableSync();P.getUserProperties().setProperty('book',b.getId());ScriptApp.newTrigger('scheduled_').timeBased().everyHours(1).create();b.toast('已啟用每小時更新')}
 function scheduled_(){sync_(SS.openById(P.getUserProperties().getProperty('book')))}
 
+
+const PAGE="<!doctype html><html lang=\"zh-Hant\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>雲端成績簿｜建立成績表</title>\n<style>\n*{box-sizing:border-box}body{margin:0;color:#163e38;background:#f8f8f1;font:17px/1.75 \"Microsoft JhengHei\",sans-serif}main,nav{width:min(1080px,92%);margin:auto}nav,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}nav{padding:20px 0;border-bottom:1px solid #d4ded6}nav b{font-size:21px}button,a{cursor:pointer;font:inherit;font-weight:bold;color:#126759;text-decoration:none;border:none;background:transparent;padding:9px 13px;border-radius:10px}button:hover,a:hover{background:#e4eee6}.go{background:#126759;color:white;padding:13px 21px}.go:hover{background:#09443b}button:disabled{opacity:.5;cursor:wait}.hero,.grid{display:grid;grid-template-columns:1.14fr 1fr;gap:5%;align-items:center;padding:60px 0}h1{font-size:clamp(34px,4.3vw,56px);line-height:1.33;letter-spacing:-1px;margin:18px 0}h2{line-height:1.4}small,.tag{font-size:15px;color:#48685f}.tag{font-weight:bold;letter-spacing:1px}mark{color:inherit;background:linear-gradient(transparent 66%,#ffdf91 66%)}.card,details{background:white;border:1px solid #d8e2da;border-radius:20px;padding:24px;margin:14px 0}.demo{box-shadow:9px 10px #cce1d7;border:1px solid #abc6ba}.demo strong{font-size:32px}table{width:100%;border-collapse:collapse;text-align:center;margin:15px 0}th,td{padding:10px 4px;border:1px solid #dce5df}th{background:#edf6ef;font-size:15px}td:last-child{background:#fff4ce;font-weight:bold}input,select,textarea{font:inherit;border:1px solid #a8c2b8;border-radius:8px;padding:8px;width:100%;color:inherit;background:white}input[type=number]{max-width:110px}label{display:block;margin:12px 0}.grid{align-items:start;padding:10px 0;gap:24px}.row{display:grid;grid-template-columns:1fr 88px 42px;gap:6px;margin:8px 0}summary{font-weight:bold;cursor:pointer}details{padding:17px 22px;border-radius:12px}details[open]{border-color:#126759}summary span{color:#58766c;font-size:15px;float:right}section{padding:32px 0;border-top:1px solid #cfddd4}p{margin:12px 0 20px}.hint{padding:12px;background:#fff2c9;border-radius:10px}#status{white-space:pre-wrap;overflow-wrap:anywhere}.step{font-weight:bold;color:#126759}footer{padding:25px 0 60px} @media(max-width:760px){.hero,.grid{grid-template-columns:1fr;gap:10px;padding:24px 0}.card{padding:16px}nav a{font-size:15px;padding:5px}summary span{float:none;display:block}}\n\n#jump{width:auto;max-width:100%}#lesson{scroll-margin-top:8px}.stage{text-align:center;padding:clamp(16px,4vw,44px);box-shadow:0 6px 0 #d8e7dc}.stage h2{font-size:clamp(26px,4vw,42px);margin:18px 0}.stage #task{font-size:clamp(18px,2vw,24px)}.stage #task button,.demo button{background:#e6f3eb;margin:4px;border:1px solid #b7d7ca}.stage #task button:hover,.demo button:hover{background:#ffecb4}.stage #task b{display:inline-block;padding:8px 14px;background:#f7f5e9;border-radius:10px;margin:4px}.stage #response{min-height:60px;padding:12px;color:#126759;font-weight:bold}#track{display:flex;gap:6px;margin-bottom:22px}#track i{height:6px;background:#e4eee6;border-radius:8px;flex:1}#track .done,[aria-pressed=true]{background:#126759;color:white}#task textarea{font-size:16px}#task a{display:inline-block}.hero{padding:36px 0}#lesson details{padding:10px 18px}#lesson .bar{gap:6px}\n\n.pair{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.grid{padding-top:0}h1{font-size:34px;margin-bottom:2px}hr{border:none;border-top:1px solid #d4ded6;margin:20px 0}.box{background:#eff6ef;padding:18px;border-radius:14px;margin:16px 0}.box h3{margin:5px 0}#tabs{white-space:pre-wrap}#make{width:100%}#status{margin-top:12px}#status a{display:block;text-decoration:underline}.row{grid-template-columns:1fr 82px 40px}input[type=number]{max-width:100%}#count{width:90px}label{margin:6px 0}details{font-size:16px}main{padding-bottom:40px}\n</style><nav><b>▦　雲端成績簿</b><a target=\"_blank\" href=\"https://drive.google.com/drive/my-drive\">我的雲端硬碟 ↗</a></nav>\n<main><h1>建立我的成績表</h1><small>一班一科一個資料夾。建立後，直接在 Google 試算表登分。</small>\n<div class=\"grid\"><div class=\"card\"><b>01　班級資料</b>\n<div class=\"pair\"><label>學年度<input id=\"year\" type=\"number\" value=\"115\" min=\"1\" max=\"999\"></label><label>學期<select id=\"term\"><option>上學期</option><option>下學期</option></select></label>\n<label>班級<input id=\"group\" value=\"三年一班\" maxlength=\"16\"></label><label>科目<input id=\"subject\" value=\"國語\" maxlength=\"16\"></label></div>\n<label>學生人數　<input type=\"number\" id=\"count\" min=\"1\" max=\"80\" value=\"25\"> 人</label>\n<hr><b>02　評量與配分</b><div id=\"rows\"></div><div class=\"bar\"><button onclick=\"add('',10)\">＋ 新增項目</button><b id=\"sum\"></b></div></div>\n<div><div class=\"card\"><b>03　分數要記在哪裡？</b><label><select id=\"mode\"><option value=\"分頁\">每類一個分頁（推薦）</option><option value=\"欄位\">全部放同一頁</option><option value=\"檔案\">每類一份獨立檔案</option></select></label>\n<div class=\"box\"><small>將在你的雲端硬碟建立</small><h3 id=\"preview\"></h3><div id=\"tabs\"></div></div>\n<button id=\"make\" class=\"go\" onclick=\"make()\">建立 Google 成績表 ↗</button><div id=\"status\" role=\"status\"></div></div>\n<details><summary>登分與更新</summary>在學期總表 B3 起填姓名，按「成績管理 → 更新總表與姓名」。到評量頁第 3 列開始登分，第 2 列可改滿分。新增評量請回主檔用「成績管理」。更新可手動或每小時執行。</details>\n<details><summary>怎麼算？</summary>每次先換成百分制，同類平均後依比例加權。空白、待補、缺考先略過，零分計入。某類完全沒分數時顯示「未齊」。</details>\n<details><summary>用 Gemini 想補強活動</summary><textarea rows=\"4\" onclick=\"this.select()\" readonly>虛構的國語班級資料，滿分 10 分，找主旨平均 8.6，推論心情 5.2，辨識因果 6.8。請設計 10 分鐘補強活動和兩題離堂測驗。</textarea><a href=\"https://gemini.google.com/\" target=\"_blank\">開啟 Gemini ↗</a></details>\n</div></div></main>\n<script>\nconst el=id=>document.getElementById(id), live=typeof google!=='undefined'&&google.script&&google.script.run;\nfunction rows(){return [...el('rows').children].map(r=>[r.children[0].value.trim(),Number(r.children[1].value)])}\nfunction add(k,v){if(rows().length>=10)return;let r=document.createElement('div');r.className='row';r.innerHTML='<input maxlength=\"24\" aria-label=\"類別\"><input aria-label=\"百分比\" type=\"number\" min=\"0.01\" max=\"100\" step=\"any\"><button aria-label=\"刪除類別\">×</button>';r.children[0].value=k;r.children[1].value=v;r.children[2].onclick=()=>{r.remove();preview()};el('rows').append(r);preview()}\nfunction title(){return ['year','term','group','subject'].map(k=>el(k).value.trim()).join(' ')}\nfunction preview(){let a=rows(),sum=a.reduce((s,r)=>s+r[1],0),mode=el('mode').value;\nel('sum').textContent='合計 '+Number(sum.toFixed(4))+'%';el('sum').style.color=Math.abs(sum-100)<1e-7?'#126759':'#ae4500';\nel('preview').textContent=title();el('tabs').textContent='▦　學期總表 ＋ 配分設定\\n'+(mode==='欄位'?'└　登分頁 ｜ '+a.map(r=>r[0]).join('、'):a.map(r=>(mode==='分頁'?'└　':'▦　')+r[0]).join('\\n'))}\nfor(let k of ['小考','作業','平時表現','期中考','期末考'])add(k,20);\ndocument.querySelector('main').oninput=preview;el('mode').onchange=preview;\nif(!live){el('make').textContent='開啟 Google 雲端建檔工具 ↗';el('status').textContent='請在 Google 版本設定班級和配分。';document.querySelectorAll('input,select,.row button,.bar button').forEach(e=>e.disabled=true)}\nfunction make(){\nif(!live){window.open('DEPLOY_TARGET','_blank');return}\nlet b=el('make'),s=el('status'),a=rows(),count=+el('count').value;\nif(!el('year').checkValidity()||!+el('year').value||!el('group').value.trim()||!el('subject').value.trim()||!Number.isInteger(count)||count<1||count>80||a.some(([k,v])=>!k||v<=0)||new Set(a.map(r=>r[0])).size!==a.length||Math.abs(a.reduce((s,r)=>s+r[1],0)-100)>1e-7){s.textContent='請確認班級、科目、1 至 80 人、類別不重複且配分合計 100%。';return}\nb.disabled=true;s.textContent='正在建立試算表，請稍候…';\ngoogle.script.run.withFailureHandler(e=>{b.disabled=false;s.textContent=e.message+'。請先查看雲端硬碟再重試。'}).withSuccessHandler(data=>{s.textContent='已建立！先在總表 B3 填姓名。';for(let [k,url] of data){let l=document.createElement('a');l.href=url;l.target='_blank';l.textContent=k+' ↗';s.append(l)}b.textContent='再建立一份';b.disabled=false}).createBook({count,title:title(),rows:a,mode:el('mode').value})}\n</script></html>\r\n";
